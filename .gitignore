@@ -1,0 +1,27 @@
+# ── Python ──
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# ── Runtime state (not source) ──
+backend/dump.rdb
+backend/celerybeat-schedule
+*.log
+
+# ── Local env (secrets — never commit) ──
+.env
+.env.local
+.env.*.local
+
+# ── Local databases / instance data ──
+*.sqlite3
+*.sqlite
+*.db
+backend/instance/
+
+# ── OS / IDE ──
+.DS_Store
+Thumbs.db
+.idea/
