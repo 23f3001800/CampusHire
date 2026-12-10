@@ -1,0 +1,15 @@
+.git
+**/venv
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+backend/instance
+backend/dump.rdb
+backend/celerybeat-schedule
+**/*.sqlite3
+**/*.db
+frontend/dist
+*.pdf

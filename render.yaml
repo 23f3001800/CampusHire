@@ -1,16 +1,16 @@
 # ==============================================================================
 # CampusHire — Render Blueprint
 # ==============================================================================
-# Four components, all on free plans:
-#   campushire-api    Flask backend (gunicorn)
-#   campushire-web    Vue frontend (static site)
+# Three components, all on free plans:
+#   campushire        ONE web service: Flask API (/api) + built Vue frontend,
+#                     built from the root Dockerfile
 #   campushire-db     Postgres
 #   campushire-redis  Key Value (Flask-Caching backend)
 #
 # Deploy: Render Dashboard -> New -> Blueprint -> pick this repo.
 # Values marked `sync: false` are not stored in the repo; Render prompts for
-# them. The two cross-service URLs cannot be auto-wired because Render
-# blueprints cannot prepend a scheme to a `fromService` host value.
+# them. Frontend and API share one origin, so no CORS or API URL wiring
+# is needed.
 #
 # FREE TIER BEHAVIOUR
 #   * The API sleeps after 15 min idle; the next request takes ~50s to wake it.
@@ -39,22 +39,16 @@ services:
     ipAllowList: []            # private network only
     maxmemoryPolicy: allkeys-lru
 
-  # ── Flask API ───────────────────────────────────────────────────────────────
+  # ── Web app: Flask API + Vue frontend in one service ───────────────────────
   - type: web
-    name: campushire-api
-    runtime: python
+    name: campushire
+    runtime: docker
     plan: free
     region: singapore
-    rootDir: backend
-    # gunicorn and psycopg2-binary are installed here rather than added to
-    # requirements.txt, so this blueprint needs no change to that file.
-    buildCommand: pip install -r requirements.txt gunicorn psycopg2-binary
-    # bootstrap_db is idempotent, so running it every boot is safe. Without it the
-    # roles table is empty and both login and registration fail.
-    startCommand: python -m scripts.bootstrap_db && gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60 --access-logfile - --error-logfile -
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /
     envVars:
-      - key: PYTHON_VERSION
-        value: "3.12.3"
       # config.py defaults DEBUG to true, so this must be set explicitly or
       # the production site runs with the debug console enabled.
       - key: DEBUG
@@ -84,11 +78,9 @@ services:
           name: campushire-redis
           property: connectionString
 
-      # Full origin of the static site, scheme included, no trailing slash:
-      #   https://campushire-web.onrender.com
-      # Set both once Render has assigned the URL on the first deploy.
-      - key: CORS_ORIGINS
-        sync: false
+      # This service's own URL, scheme included, no trailing slash, e.g.
+      #   https://campushire.onrender.com
+      # Used for links in emails. Set it once Render assigns the URL.
       - key: FRONTEND_URL
         sync: false
 
@@ -109,32 +101,3 @@ services:
         sync: false
       - key: MAIL_DEFAULT_SENDER
         value: noreply@campushire.edu
-
-  # ── Vue static site ─────────────────────────────────────────────────────────
-  - type: web
-    name: campushire-web
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm ci && npm run build
-    staticPublishPath: ./dist
-    # Vue Router uses createWebHistory, so /admin/students is a real request to
-    # the static host. Without this rewrite every deep link 404s.
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    headers:
-      - path: /assets/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable   # Vite fingerprints these
-    envVars:
-      - key: NODE_VERSION
-        # Vite 7 needs Node 20.19+. On an older default the build fails with
-        # "crypto.hash is not a function".
-        value: "20.19.5"
-      # Full API base, scheme and /api suffix included:
-      #   https://campushire-api.onrender.com/api
-      # Inlined into the bundle at build time — changing it requires a REBUILD,
-      # not just a restart.
-      - key: VITE_API_BASE_URL
-        sync: false

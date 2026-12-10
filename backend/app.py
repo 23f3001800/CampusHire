@@ -1,4 +1,6 @@
-from flask import Flask
+import os
+
+from flask import Flask, abort, send_from_directory
 from flask_cors import CORS
 from flask_security import SQLAlchemyUserDatastore
 
@@ -40,6 +42,25 @@ def create_app():
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
 
+    # ── Frontend (single-service deploy) ──────────────────────────────────────
+    # When the built Vue app is present, serve it from this same process so
+    # one service hosts both the UI and /api. Unknown non-API paths fall back
+    # to index.html because Vue Router uses history mode.
+    dist = os.getenv("FRONTEND_DIST") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "dist")
+    if os.path.isfile(os.path.join(dist, "index.html")):
+        @app.route("/", defaults={"path": ""})
+        @app.route("/<path:path>")
+        def spa(path):
+            if path == "api" or path.startswith("api/"):
+                abort(404)
+            if path and os.path.isfile(os.path.join(dist, path)):
+                resp = send_from_directory(dist, path)
+                if path.startswith("assets/"):  # Vite fingerprints these
+                    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                return resp
+            return send_from_directory(dist, "index.html")
+
     # ── DB ────────────────────────────────────────────────────────────────────
     with app.app_context():
         db.create_all()
@@ -50,4 +71,4 @@ def create_app():
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=True)
